@@ -1,46 +1,90 @@
 #!/usr/bin/env python3
-"""Fail if JaCoCo's overall LINE coverage is below the GitHub threshold."""
+
 import os
 import sys
 import xml.etree.ElementTree as ET
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+REPORT_PATH = Path("target/site/jacoco/jacoco.xml")
+
+
+def get_coverage(root, coverage_type):
+    counters = [
+        counter
+        for counter in root.findall("counter")
+        if counter.get("type") == coverage_type
+    ]
+
+    if len(counters) != 1:
+        raise ValueError(f"Missing or duplicate {coverage_type} counter")
+
+    missed = int(counters[0].get("missed"))
+    covered = int(counters[0].get("covered"))
+
+    if missed < 0 or covered < 0:
+        raise ValueError(f"Invalid {coverage_type} counter")
+
+    total = missed + covered
+
+    if total == 0:
+        return None
+
+    return Decimal(covered) * 100 / Decimal(total)
+
 
 def main():
-    report = Path("target/site/jacoco/jacoco.xml")
-    raw = os.environ.get("MIN_JUNIT_COVERAGE", "")
     try:
-        minimum = Decimal(raw)
-        if not minimum.is_finite() or not (Decimal(0) <= minimum <= Decimal(100)):
-            raise ValueError("out of range")
-    except (InvalidOperation, ValueError):
-        print("ERROR: Set MIN_JUNIT_COVERAGE to a number between 0 and 100.")
+        threshold = Decimal(os.environ.get("MIN_JUNIT_COVERAGE", ""))
+
+        if not threshold.is_finite() or not (0 <= threshold <= 100):
+            raise ValueError("Threshold must be between 0 and 100")
+
+        if not REPORT_PATH.is_file():
+            raise FileNotFoundError(f"Report not found: {REPORT_PATH}")
+
+        root = ET.parse(REPORT_PATH).getroot()
+
+        line_coverage = get_coverage(root, "LINE")
+        instruction_coverage = get_coverage(root, "INSTRUCTION")
+        branch_coverage = get_coverage(root, "BRANCH")
+
+        if line_coverage is None:
+            raise ValueError("No measurable Java lines found")
+
+        passed = line_coverage >= threshold
+
+        def format_coverage(value):
+            return f"{value:.2f}%" if value is not None else "N/A"
+
+        result = "PASSED" if passed else "FAILED"
+
+        summary = f"""## JUnit Coverage Report
+
+| Metric | Coverage |
+|---|---:|
+| Line Coverage | {format_coverage(line_coverage)} |
+| Instruction Coverage | {format_coverage(instruction_coverage)} |
+| Branch Coverage | {format_coverage(branch_coverage)} |
+
+**Required Line Coverage:** {threshold}%
+
+**Result:** {"✅ PASSED" if passed else "❌ FAILED"}
+"""
+
+        print(summary)
+
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as file:
+                file.write(summary)
+
+        return 0 if passed else 1
+
+    except (ValueError, InvalidOperation, OSError, ET.ParseError) as error:
+        print(f"Coverage validation error: {error}")
         return 1
-    if not report.is_file():
-        print(f"ERROR: JaCoCo XML report not found: {report}")
-        return 1
-    try:
-        root = ET.parse(report).getroot()
-        counters = [c for c in root.findall("counter") if c.get("type") == "LINE"]
-        if len(counters) != 1:
-            raise ValueError("Expected one overall LINE counter")
-        missed = int(counters[0].attrib["missed"])
-        covered = int(counters[0].attrib["covered"])
-        if missed < 0 or covered < 0 or missed + covered == 0:
-            raise ValueError("Invalid or empty line coverage")
-    except (ET.ParseError, OSError, KeyError, ValueError) as error:
-        print(f"ERROR: Invalid coverage report: {error}")
-        return 1
-    actual = Decimal(100) * Decimal(covered) / Decimal(missed + covered)
-    passed = actual >= minimum
-    result = f"Core coverage: {actual:.2f}% | Required: {minimum}% | {'PASS' if passed else 'FAIL'}"
-    print(result)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as output:
-            output.write(f"### JUnit coverage check\n\n{result}\n")
-    return 0 if passed else 1
 
 
 if __name__ == "__main__":
