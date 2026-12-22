@@ -14,7 +14,7 @@ def ratio(covered, missed):
 def main():
     try:
         overall_min, changed_min = limit('MIN_JUNIT_COVERAGE'), limit('MIN_CHANGED_LINE_COVERAGE')
-        base, head = os.environ['PR_BASE_SHA'], os.environ['PR_HEAD_SHA']
+        base, head = os.environ['PR_BASE_SHA'], os.environ['PR_MERGE_SHA']
         if not all(re.fullmatch('[0-9a-fA-F]{40}', s) for s in (base,head)):
             raise ValueError('Invalid PR commit identifiers')
         root = ET.parse('target/site/jacoco/jacoco.xml').getroot()
@@ -28,7 +28,7 @@ def main():
             for src in pkg.findall('sourcefile'):
                 path = 'src/main/java/' + pkg.get('name') + '/' + src.get('name')
                 sources[path] = {int(line.get('nr')): int(line.get('ci')) > 0 for line in src.findall('line')}
-        diff = subprocess.run(['git','diff','--no-ext-diff','--no-renames','--unified=0','--diff-filter=ACM',base+'...'+head,'--','src/main/java/'],check=True,capture_output=True,text=True).stdout
+        diff = subprocess.run(['git','diff','--no-ext-diff','--no-renames','--unified=0','--diff-filter=ACM',base+'..'+head,'--','src/main/java/'],check=True,capture_output=True,text=True).stdout
         changed = {}; path = None
         for text in diff.splitlines():
             if text.startswith('+++ '):
