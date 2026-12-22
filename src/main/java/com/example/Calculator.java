@@ -10,4 +10,5 @@ public class Calculator {
     }
     public int absolute(int a) { return a < 0 ? -a : a; }
     public int square(int a) { return a * a; }
+    public int cube(int a) { return a * a * a; }
 }
