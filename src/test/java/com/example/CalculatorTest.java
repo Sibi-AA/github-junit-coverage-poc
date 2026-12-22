@@ -12,5 +12,5 @@ class CalculatorTest {
     @Test void divideByZero() { assertThrows(IllegalArgumentException.class, () -> calculator.divide(1, 0)); }
     @Test void absoluteNegative() { assertEquals(4, calculator.absolute(-4)); }
     @Test void absolutePositive() { assertEquals(4, calculator.absolute(4)); }
-    @Test void square() { assertEquals(4, calculator.absolute(2)); }
+    @Test void square() { assertEquals(4, calculator.square(2)); }
 }
